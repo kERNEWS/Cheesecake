@@ -1,0 +1,196 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cake & Plate</title>
+
+<style>
+  * { box-sizing: border-box; }
+
+  html, body {
+    margin: 0;
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    background: white;
+  }
+
+  html.has-lips, html.has-lips body {
+    cursor: none;
+  }
+
+  img {
+    position: absolute;
+    left: 50%;
+    height: auto;
+    pointer-events: none;
+    user-select: none;
+  }
+
+  #cake {
+    width: min(64vw, 45vh, 420px);
+    top: 50%;
+    transform: translate(-44%, -47%);
+    z-index: 2;
+  }
+
+  #cursor, #kiss-cursor {
+    position: fixed;
+    left: 0;
+    top: 0;
+    width: 64px;
+    height: auto;
+    border: none;
+    transform: translate(-50%, -50%);
+    pointer-events: none;
+    z-index: 10;
+    visibility: hidden;
+  }
+
+  #kiss-cursor {
+    width: 48px;
+  }
+
+  #plate {
+    width: min(76vw, 53vh, 500px);
+    top: 0;
+    transform: translateX(-50%);
+    z-index: 1;
+    visibility: hidden;
+  }
+</style>
+</head>
+
+<body>
+<img id="plate" src="plate%25.png" alt="Plate" draggable="false">
+<img id="cake" src="cake.png" alt="Cake" draggable="false">
+
+<img id="cursor" src="lips.png" alt="" draggable="false" aria-hidden="true">
+<img id="kiss-cursor" src="kiss.png" alt="" draggable="false" aria-hidden="true">
+
+<script>
+  const cursor = document.getElementById("cursor");
+  const kissCursor = document.getElementById("kiss-cursor");
+  const plate = document.getElementById("plate");
+  const kissSound = new Audio("squeaky-kiss-3.mp3");
+  kissSound.preload = "auto";
+
+  const mouse = { x: 0, y: 0, active: false, pressed: false };
+
+  function imageReady(image) {
+    return image.complete && image.naturalWidth > 0;
+  }
+
+  function activeCursor() {
+    return mouse.pressed && imageReady(kissCursor) ? kissCursor : cursor;
+  }
+
+  function setCursorAvailability() {
+    const active = activeCursor();
+    const ready = imageReady(active);
+    document.documentElement.classList.toggle("has-lips", ready);
+
+    for (const image of [cursor, kissCursor]) {
+      image.style.left = mouse.x + "px";
+      image.style.top = mouse.y + "px";
+      image.style.visibility =
+        image === active && ready && mouse.active ? "visible" : "hidden";
+    }
+  }
+
+  for (const image of [cursor, kissCursor]) {
+    image.addEventListener("load", setCursorAvailability);
+    image.addEventListener("error", setCursorAvailability);
+  }
+  setCursorAvailability();
+
+  function updateCursor(e) {
+    if (e.pointerType === "touch") return;
+    mouse.x = e.clientX;
+    mouse.y = e.clientY;
+    mouse.active = true;
+    mouse.pressed = (e.buttons & 1) !== 0;
+
+    setCursorAvailability();
+  }
+
+  function hideCursor() {
+    mouse.active = false;
+    mouse.pressed = false;
+    setCursorAvailability();
+  }
+
+  document.documentElement.addEventListener("pointerenter", updateCursor);
+  document.addEventListener("pointermove", updateCursor);
+  document.addEventListener("pointerdown", updateCursor);
+  document.addEventListener("pointerup", updateCursor);
+  document.documentElement.addEventListener("pointerleave", hideCursor);
+  document.addEventListener("pointercancel", hideCursor);
+  window.addEventListener("blur", hideCursor);
+
+  // Play the kiss sound only when the left mouse button is released.
+  document.addEventListener("mouseup", e => {
+    if (e.button !== 0) return;
+    kissSound.currentTime = 0;
+    kissSound.play().catch(error => console.warn("Kiss sound could not play:", error));
+  });
+
+  const duration = 1700;
+  let progress = 0;
+  let direction = 1;
+  let lastTime = null;
+
+  function collides(y, width, height) {
+    if (!mouse.active) return false;
+
+    // Approximate the visible ellipse, not transparent PNG padding.
+    const dx = mouse.x - window.innerWidth / 2;
+    const dy = mouse.y - y;
+    // Match collision area approximately to the current image dimensions.
+    const active = activeCursor();
+    const cursorReady = imageReady(active);
+    const cursorRadiusX = cursorReady ? active.offsetWidth / 2 : 7;
+    const cursorRadiusY = cursorReady ? active.offsetHeight / 2 : 7;
+    const rx = width * 0.455 + cursorRadiusX;
+    const ry = height * 0.22 + cursorRadiusY;
+
+    return (dx / rx) ** 2 + (dy / ry) ** 2 <= 1;
+  }
+
+  function animate(time) {
+    const dt = lastTime === null ? 0 : Math.min(time - lastTime, 32);
+    lastTime = time;
+
+    const width = plate.offsetWidth;
+    const height = plate.offsetHeight;
+
+    if (plate.complete && plate.naturalWidth && height) {
+      const start = window.innerHeight * 0.66;
+      const end = Math.max(start, window.innerHeight - height * 0.22);
+      const yAt = p => start + (end - start) * (1 - Math.cos(Math.PI * p)) / 2;
+
+      const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      if (!reduced) {
+        const next = Math.max(0, Math.min(1, progress + direction * dt / duration));
+
+        // Freeze at the current position while the mouse blocks the plate.
+        if (!collides(yAt(progress), width, height) &&
+            !collides(yAt(next), width, height)) {
+          progress = next;
+          if (progress >= 1) direction = -1;
+          if (progress <= 0) direction = 1;
+        }
+      }
+
+      plate.style.top = (yAt(progress) - height * 0.56) + "px";
+      plate.style.visibility = "visible";
+    }
+
+    requestAnimationFrame(animate);
+  }
+
+  requestAnimationFrame(animate);
+</script>
+</body>
+</html>
